@@ -1,0 +1,6 @@
+2026-12-01T10:00:01.1000000Z ##[group]Run ./build.sh
+2026-12-01T10:00:01.2000000Z Building project...
+2026-12-01T10:00:02.2000000Z Step 1 of 3 done
+2026-12-01T10:00:03.2000000Z Step 2 of 3 done
+2026-12-01T10:00:04.2000000Z Something unexpected happened, giving up
+2026-12-01T10:00:04.6000000Z ##[error]Process completed with exit code 3.

@@ -1,0 +1,6 @@
+2026-12-01T10:00:01.1000000Z ##[group]Run ./scripts/deploy.sh
+2026-12-01T10:00:01.2000000Z [36;1m./scripts/deploy.sh[0m
+2026-12-01T10:00:01.3000000Z shell: /usr/bin/bash -e {0}
+2026-12-01T10:00:01.4000000Z ##[endgroup]
+2026-12-01T10:00:01.5000000Z ./scripts/deploy.sh: line 3: awscli: command not found
+2026-12-01T10:00:01.6000000Z ##[error]Process completed with exit code 127.

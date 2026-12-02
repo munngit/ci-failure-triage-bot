@@ -1,0 +1,10 @@
+2026-12-01T10:00:01.1000000Z ##[group]Run actions/checkout@v4
+2026-12-01T10:00:02.1000000Z Syncing repository: student/demo
+2026-12-01T10:00:03.1000000Z ##[endgroup]
+2026-12-01T10:00:10.1000000Z ##[group]Run pip install -r requirements.txt
+2026-12-01T10:00:10.2000000Z [36;1mpip install -r requirements.txt[0m
+2026-12-01T10:00:12.1000000Z Collecting pytest==8.3.3 (from -r requirements.txt (line 1))
+2026-12-01T10:00:12.5000000Z   Downloading pytest-8.3.3-py3-none-any.whl.metadata (7.5 kB)
+2026-12-01T10:00:13.1000000Z ERROR: Could not find a version that satisfies the requirement totally-made-up-pkg==9.9.9 (from versions: none)
+2026-12-01T10:00:13.2000000Z ERROR: No matching distribution found for totally-made-up-pkg==9.9.9
+2026-12-01T10:00:13.9000000Z ##[error]Process completed with exit code 1.

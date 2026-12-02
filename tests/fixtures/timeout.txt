@@ -1,0 +1,6 @@
+2026-12-01T10:00:01.1000000Z ##[group]Run python long_job.py
+2026-12-01T10:00:02.1000000Z Processing batch 1/500
+2026-12-01T10:00:03.1000000Z Processing batch 2/500
+2026-12-01T10:05:03.1000000Z Processing batch 3/500
+2026-12-01T16:00:01.1000000Z ##[error]The job running on runner GitHub Actions 12 has exceeded the maximum execution time of 360 minutes.
+2026-12-01T16:00:01.2000000Z ##[error]The operation was canceled.
