@@ -1,0 +1,28 @@
+name: "FailFix - CI Failure Triage"
+description: "On a failed GitHub Actions run, posts one PR comment: what broke (category, cause, evidence, fix) and whether it is real or flaky."
+author: "Munaza Zahoor"
+branding:
+  icon: "tool"
+  color: "orange"
+
+inputs:
+  github_token:
+    description: "Token used to read logs and post the PR comment. The default workflow token is enough."
+    required: false
+    default: ${{ github.token }}
+  anthropic_api_key:
+    description: "Anthropic API key (pass it from a secret). If empty, FailFix uses the regex fallback."
+    required: false
+    default: ""
+  model:
+    description: "Claude model id. Empty = FailFix default (see failfix/config.py)."
+    required: false
+    default: ""
+
+runs:
+  using: "docker"
+  image: "Dockerfile"
+  env:
+    GITHUB_TOKEN: ${{ inputs.github_token }}
+    ANTHROPIC_API_KEY: ${{ inputs.anthropic_api_key }}
+    FAILFIX_MODEL: ${{ inputs.model }}

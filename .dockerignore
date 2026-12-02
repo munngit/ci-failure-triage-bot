@@ -1,0 +1,9 @@
+.venv
+.git
+.env
+tests
+eval
+demo-repo
+**/__pycache__
+*.pdf
+PROJECT.md
