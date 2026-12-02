@@ -1,0 +1,27 @@
+# Runs FailFix after the "CI" workflow finishes.
+# Note: GitHub only uses this file from the DEFAULT branch (main), so it must
+# be committed to main before the demo PRs are opened.
+name: FailFix
+
+on:
+  workflow_run:
+    workflows: ["CI"]        # must match the `name:` at the top of ci.yml
+    types: [completed]
+
+permissions:
+  actions: write             # read job logs (and, in Phase 2, re-run failed jobs)
+  contents: read
+  issues: write              # PR comments are created through the issues API
+  pull-requests: write
+
+jobs:
+  triage:
+    # Only do work when CI actually failed.
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - name: FailFix
+        uses: munngit/ci-failure-triage-bot@main
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # model: claude-opus-5-5   # optional override
