@@ -1,0 +1,14 @@
+# Public repositories to collect failed CI logs from (one owner/repo per line).
+# These are only starting suggestions: busy open-source projects whose CI fails often.
+# Edit freely. Aim for a mix so every category (dependency, test, syntax, timeout,
+# configuration, other) appears in the labelled set.
+psf/requests
+pallets/flask
+fastapi/fastapi
+pydantic/pydantic
+pytest-dev/pytest
+python-poetry/poetry
+scikit-learn/scikit-learn
+pandas-dev/pandas
+home-assistant/core
+numpy/numpy
