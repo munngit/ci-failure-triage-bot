@@ -2,16 +2,10 @@
 
 A Python bot that diagnoses failed GitHub Actions runs and flags likely flaky tests in pull request comments.
 
+**Author:** Munaza Zahoor (Reg. 582117) · **Supervisor:** Dr. Saqib Nazir  
+**Course:** Advanced Python Capstone, Track B: Product  
 **Stack:** Python, GitHub Actions, GitHub API, pytest, Docker  
-**Status:** In development · Advanced Python Capstone, Track B  
-**Author:** Munaza Zahoor  
-**Student:** Munaza Zahoor (Reg. 582117) · Python Capstone, Track B: Product · **Supervisor:** Dr. Saqib Nazir
-
-## Planned features
-
-- Classify CI failures with an LLM and cite the relevant log lines.
-- Use pytest rerun history to flag tests that pass and fail on the same commit.
-- Fall back to regex classification if the LLM API is unavailable.
+**Status:** In development (see [Status](#status) for progress by phase)
 
 ---
 
