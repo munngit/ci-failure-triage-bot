@@ -202,9 +202,21 @@ Every result (repo, run, job, category, verdict, classifier, time) is saved for 
 
 ## Demo repository
 
-`demo-repo/` is pushed as a separate public repository (`failfix-flaky-demo`). It has stable tests, an
-intentionally flaky test, and broken branches for a real test failure, a dependency failure and a syntax
-error. See [demo-repo/README.md](demo-repo/README.md).
+The demo runs in its own public repository,
+[munngit/failfix-flaky-demo](https://github.com/munngit/failfix-flaky-demo), which was created from the files in
+`demo-repo/`. The two are separate git repositories, so a change in one has to be copied to the other by hand.
+
+It has stable tests, an intentionally flaky test (on only when the repository variable `RUN_FLAKY` is `true`), and
+these pull requests, which stay open so that FailFix's comments can be read:
+
+| Pull request | What it shows |
+|---|---|
+| [#1 `broken-assert`](https://github.com/munngit/failfix-flaky-demo/pull/1) | A real test failure |
+| [#2 `broken-dependency`](https://github.com/munngit/failfix-flaky-demo/pull/2) | A dependency failure |
+| [#3 `flaky-trials`](https://github.com/munngit/failfix-flaky-demo/pull/3) | The flaky test; each empty commit is one trial |
+
+`scenarios/broken-syntax` holds a syntax error for a fourth branch, which has not been pushed. See
+[demo-repo/README.md](demo-repo/README.md) for how the branches are made.
 
 ## Evaluation (Phase 3)
 
@@ -227,7 +239,13 @@ To stay inside Groq's free limits, `evaluate.py` pauses between calls and saves 
 same command the next day to continue. At the end it reports how many logs used the LLM and how many used the
 regex fallback. If your limits differ, use `--rpm` and `--tpm`.
 
-Results will be added here only after running the evaluation on the real labelled logs.
+Results so far, in [eval/results.md](eval/results.md):
+
+- **Classification:** FailFix is less accurate overall than the regex baseline, 60.0% against 72.5% on the full 40
+  logs. It has the higher macro-F1, 0.641 against 0.561.
+- **Flaky detection:** in 10 trials of a test that is flaky on purpose, every verdict followed the flaky rule. The
+  test failed first in 6 trials: 2 passed on the re-run (FLAKY) and 4 failed again (REAL FAILURE). One re-run
+  therefore does not always catch a flaky test.
 
 ## Status
 
