@@ -8,7 +8,7 @@ These rules were written before any log was collected or read.
 | Role | Name | Logs |
 |---|---|---|
 | Main labeller | Claude Code (an AI assistant, not a person) | all |
-| Second labeller | _to be filled in_ | random 10-log subset |
+| Second labeller | none in this version | none |
 
 The `labeller` column in `labels.csv` records who gave each label.
 

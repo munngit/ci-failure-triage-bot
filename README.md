@@ -5,7 +5,7 @@ A Python bot that diagnoses failed GitHub Actions runs and flags likely flaky te
 **Author:** Munaza Zahoor (Reg. 582117) · **Supervisor:** Dr. Saqib Nazir  
 **Course:** Advanced Python Capstone, Track B: Product  
 **Stack:** Python, GitHub Actions, GitHub API, pytest, Docker  
-**Status:** In development (see [Status](#status) for progress by phase)
+**Status:** Built and evaluated (see [Status](#status) and [Limitations](#limitations-and-future-work))
 
 ---
 
@@ -85,8 +85,7 @@ CI workflow fails
 ```
 
 FailFix runs as a **separate workflow** (`workflow_run`) and not as a step inside CI. That way it starts
-only after the CI run is completely finished and its logs are available, and in Phase 2 it can re-run the
-failed jobs.
+only after the CI run is completely finished and its logs are available, and it can re-run the failed jobs.
 
 ### Why the LLM output can be trusted
 
@@ -110,7 +109,8 @@ failfix/
   comment.py           render the Markdown PR comment
   main.py              entry point (GitHub Action mode and local mode)
 tests/                 pytest unit tests (GitHub, Groq and Claude are mocked)
-eval/                  collect, label and evaluate logs (evaluation, Phase 3)
+eval/                  collect, label and evaluate logs
+dashboard.py           Streamlit dashboard: result history and evaluation (run_dashboard.bat starts it)
 demo-repo/             demo repository with a flaky test and broken scenarios
 action.yml, Dockerfile the GitHub Action
 ```
@@ -200,6 +200,12 @@ Every result (repo, run, job, category, verdict, classifier, time) is saved for 
   (SQLite, git-ignored). `python -m failfix.history show` prints them.
 - `python -m failfix.main --run-id ...` saves straight into the same file.
 
+### Dashboard
+
+`streamlit run dashboard.py` shows the saved results and the evaluation at <http://localhost:8501>, on your own computer
+only. On Windows, double-click `run_dashboard.bat`: it activates `.venv`, syncs the demo repository's results and starts
+the dashboard. If there is no internet, it shows the results that are already saved.
+
 ## Demo repository
 
 The demo runs in its own public repository,
@@ -218,15 +224,14 @@ these pull requests, which stay open so that FailFix's comments can be read:
 `scenarios/broken-syntax` holds a syntax error for a fourth branch, which has not been pushed. See
 [demo-repo/README.md](demo-repo/README.md) for how the branches are made.
 
-## Evaluation (Phase 3)
+## Evaluation
 
-Compare classification accuracy against a regex baseline on 30–50 labeled CI logs and measure time to identify failures with at least five users.
+FailFix's classification accuracy is compared with a regex baseline on 40 labelled CI logs.
 
-- 30–50 failed-run logs from public GitHub repositories are downloaded with `eval/collect_logs.py`.
+- The failed-run logs from public GitHub repositories are downloaded with `eval/collect_logs.py`.
 - Each log has one of the six categories in `eval/labels.csv`, following `eval/LABELLING.md`. The current labels
   were made by an AI assistant (Claude Code), not a person, before any prediction for that log was seen. To label by hand, use
-  `python eval/label_logs.py --labeller "Your Name"`, which never shows a prediction. A second person
-  should label a random 10-log subset, to report agreement % and Cohen's kappa (not done yet).
+  `python eval/label_logs.py --labeller "Your Name"`, which never shows a prediction.
 - The set has two batches: 30 logs collected generally, plus 10 collected specifically to cover syntax and timeout
   failures. The 10 were chosen after the first 30 results were seen, but before any result for the 10 existed. They
   are listed in `eval/targeted_logs.txt`, and `eval/results.md` gives scores for both the original 30 and the full 40.
@@ -247,11 +252,21 @@ Results so far, in [eval/results.md](eval/results.md):
   test failed first in 6 trials: 2 passed on the re-run (FLAKY) and 4 failed again (REAL FAILURE). One re-run
   therefore does not always catch a flaky test.
 
+## Limitations and future work
+
+- **No user study or second human labeller was done in this version.** There is no measurement of how much time FailFix
+  saves, and nobody has checked the AI-made labels. Future work: time how long people take to find a failure's cause with
+  and without FailFix, and have people label the logs independently and report their agreement.
+- **The regex baseline is more accurate overall on these logs.** FailFix often calls a failure `configuration` when
+  the label is `other`.
+- **The dataset is small and not a random sample.** Most categories have 3 to 7 logs, and 10 logs were added on purpose.
+- **One re-run cannot catch every flaky test.** A flaky test that fails twice in a row is called REAL FAILURE.
+
 ## Status
 
-| Phase | What | Status |
-|---|---|---|
-| 1 | Log extraction, regex + LLM classifiers with fallback, PR comment via the Action, log collection | ✅ built |
-| 2 | Flaky detection: automatic re-run, attempt comparison, verdict, comment update, result history | ✅ built |
-| 3 | Labelling guide, evaluation script, results and chart | ⏳ |
-| 4 | Packaging, user study materials | ⏳ |
+| Part | Status |
+|---|---|
+| Log extraction, regex and LLM classifiers with fallback, PR comment via the Action | ✅ built |
+| Flaky detection: automatic re-run, attempt comparison, verdict, comment update, result history | ✅ built |
+| Labelling guide, evaluation script, results and chart | ✅ done (limits above) |
+| Docker Action, demo repository and dashboard | ✅ built |
