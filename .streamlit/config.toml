@@ -1,0 +1,10 @@
+# Local dashboard only: not reachable from other computers, no usage statistics, no e-mail prompt.
+[server]
+address = "localhost"
+showEmailPrompt = false
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"

@@ -3,3 +3,4 @@
 pytest>=8.0
 responses>=0.25
 matplotlib>=3.8        # the chart in eval/evaluate.py
+streamlit>=1.50        # dashboard.py

@@ -191,3 +191,6 @@ eval/cache/
 # Downloaded CI logs (eval/labels.csv keeps the run URLs)
 eval/logs/*
 !eval/logs/.gitkeep
+
+# Private notes and report: never published
+private/
