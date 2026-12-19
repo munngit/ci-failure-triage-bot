@@ -10,19 +10,41 @@ inputs:
     description: "Token used to read logs and post the PR comment. The default workflow token is enough."
     required: false
     default: ${{ github.token }}
+  provider:
+    description: "LLM service: 'groq' or 'anthropic'. Empty = groq."
+    required: false
+    default: ""
+  groq_api_key:
+    description: "Groq API key (pass it from a secret). If empty, FailFix uses the regex fallback."
+    required: false
+    default: ""
   anthropic_api_key:
-    description: "Anthropic API key (pass it from a secret). If empty, FailFix uses the regex fallback."
+    description: "Anthropic API key (pass it from a secret). Only needed when provider is 'anthropic'."
     required: false
     default: ""
   model:
-    description: "Claude model id. Empty = FailFix default (see failfix/config.py)."
+    description: "Model id for the chosen provider. Empty = that provider's default (see failfix/config.py)."
     required: false
     default: ""
+  auto_rerun:
+    description: "Re-run the failed jobs once to decide FLAKY vs REAL FAILURE ('true' or 'false')."
+    required: false
+    default: "true"
+  rerun_timeout_min:
+    description: "Minutes to wait for the re-run to finish before leaving the verdict as PENDING."
+    required: false
+    default: "20"
+  regex_only:
+    description: "'true' = never call the LLM, classify with regex rules only."
+    required: false
+    default: "false"
 
 runs:
   using: "docker"
   image: "Dockerfile"
   env:
     GITHUB_TOKEN: ${{ inputs.github_token }}
+    FAILFIX_PROVIDER: ${{ inputs.provider }}
+    GROQ_API_KEY: ${{ inputs.groq_api_key }}
     ANTHROPIC_API_KEY: ${{ inputs.anthropic_api_key }}
     FAILFIX_MODEL: ${{ inputs.model }}

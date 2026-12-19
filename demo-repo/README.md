@@ -13,16 +13,20 @@ It contains:
 | `.github/workflows/ci.yml` | Normal CI: installs requirements and runs pytest. |
 | `.github/workflows/failfix.yml` | Runs FailFix whenever CI fails, and posts a comment on the pull request. |
 | `scenarios/` | Broken versions of files, used to create the demo branches below. |
+| `run_flaky_check.md` | Step-by-step instructions for running the flaky test 10+ times and recording the results. |
 
 ## Demo branches (broken on purpose)
 
 Each branch replaces one file with its broken copy from `scenarios/`:
 
-| Branch | Copy this file | Expected FailFix category |
-|---|---|---|
-| `broken-assert` | `scenarios/broken-assert/calculator.py` → `calculator.py` | `test` (a REAL failure: `multiply` uses `+`) |
-| `broken-dependency` | `scenarios/broken-dependency/requirements.txt` → `requirements.txt` | `dependency` (the package does not exist) |
-| `broken-syntax` | `scenarios/broken-syntax/calculator.py` → `calculator.py` | `syntax` (missing `:`) |
+| Branch | Copy this file | Expected category | Expected verdict |
+|---|---|---|---|
+| `broken-assert` | `scenarios/broken-assert/calculator.py` → `calculator.py` | `test` (`multiply` uses `+`) | 🔴 REAL FAILURE |
+| `broken-dependency` | `scenarios/broken-dependency/requirements.txt` → `requirements.txt` | `dependency` (the package does not exist) | 🔴 REAL FAILURE |
+| `broken-syntax` | `scenarios/broken-syntax/calculator.py` → `calculator.py` | `syntax` (missing `:`) | 🔴 REAL FAILURE |
+
+The flaky test (`RUN_FLAKY=true`) should give 🟡 FLAKY whenever it fails and then passes on
+FailFix's automatic re-run. See [run_flaky_check.md](run_flaky_check.md).
 
 Example (run from the repository root):
 
@@ -34,6 +38,15 @@ git push -u origin broken-assert
 # then open a pull request from broken-assert into main on GitHub
 ```
 
-## The flaky rule (used in Phase 2)
+The dependency branch works the same way:
+
+```bash
+git checkout -b broken-dependency main
+cp scenarios/broken-dependency/requirements.txt requirements.txt
+git commit -am "Demo: dependency failure (package does not exist)"
+git push -u origin broken-dependency
+```
+
+## The flaky rule
 
 > **A test is FLAKY if, on the same commit SHA, the same job failed on one run attempt and then passed when re-run, with no code change in between.**

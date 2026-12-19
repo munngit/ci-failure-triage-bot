@@ -9,19 +9,25 @@ on:
     types: [completed]
 
 permissions:
-  actions: write             # read job logs (and, in Phase 2, re-run failed jobs)
+  actions: write             # read job logs and re-run the failed jobs once
   contents: read
   issues: write              # PR comments are created through the issues API
   pull-requests: write
 
 jobs:
   triage:
-    # Only do work when CI actually failed.
-    if: github.event.workflow_run.conclusion == 'failure'
+    # Run when CI failed, OR when a re-run (attempt 2+) finished, so FailFix can
+    # compare the attempts. A re-run that PASSES is exactly what proves "flaky".
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' ||
+      github.event.workflow_run.run_attempt > 1
     runs-on: ubuntu-latest
+    # FailFix waits for its re-run to finish (default up to 20 minutes).
+    timeout-minutes: 30
     steps:
       - name: FailFix
         uses: munngit/ci-failure-triage-bot@main
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
-          # model: claude-opus-5-5   # optional override
+          groq_api_key: ${{ secrets.GROQ_API_KEY }}
+          # model: openai/gpt-oss-20b   # optional override
+          # rerun_timeout_min: "20"  # how long to wait for the re-run
