@@ -1,0 +1,18 @@
+# The evaluation set has two batches. The original batch was collected generally: recent failed runs from a
+# fixed list of public repositories. The targeted logs were added later, specifically to cover syntax and timeout
+# failures, because the original batch had none.
+#
+# The targeted logs were chosen and labelled after the original batch's results had been seen, but before
+# FailFix or the regex baseline had been run on any of them. They were found by searching for error text
+# such as "SyntaxError" and "timed out", which the regex rules also look for, so they may favour the regex
+# baseline. The full set is therefore not a random sample of CI failures.
+ducky19301__Trusted-Tarot__150921643316
+mojtaba-arvin__video-service__148146134295
+BarbeRouss__HouseFlow__155208128159
+Stanley471__FantasyXI__119116455006
+shreyashjagtap157__nexus-agent__142289232562
+cilium__cilium__155393918221
+microsoft__playwright__154932968408
+containerd__containerd__154224499237
+dask__distributed__155344058850
+celery__celery__154216135494
