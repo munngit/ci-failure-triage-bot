@@ -85,8 +85,13 @@ class GitHubClient:
 
         GitHub answers with a redirect to a temporary download URL; `requests`
         follows it automatically (and drops our token for the other host).
+
+        Logs are UTF-8, but GitHub does not say so in the response, and `requests`
+        would then guess Latin-1 and garble symbols. "utf-8-sig" also drops the BOM
+        at the start; bytes that are not valid UTF-8 become U+FFFD.
         """
-        return self._request("GET", f"/actions/jobs/{job_id}/logs").text
+        content = self._request("GET", f"/actions/jobs/{job_id}/logs").content
+        return content.decode("utf-8-sig", errors="replace")
 
     # ---- pull requests and comments ----------------------------------------
     def find_pr_for_commit(self, sha: str) -> int | None:

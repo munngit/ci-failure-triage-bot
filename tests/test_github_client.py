@@ -47,6 +47,14 @@ def test_get_job_log_follows_redirect(gh):
 
 
 @responses.activate
+def test_get_job_log_is_read_as_utf8(gh):
+    # GitHub sends "text/plain" without a charset, and the log starts with a BOM.
+    body = b"\xef\xbb\xbf" + "\u2717 caf\u00e9 \U0001f534 ".encode("utf-8") + b"bad byte: \xff"
+    responses.get(f"{API}/actions/jobs/9/logs", body=body, content_type="text/plain")
+    assert gh.get_job_log(9) == "\u2717 caf\u00e9 \U0001f534 bad byte: \ufffd"
+
+
+@responses.activate
 def test_http_error_raises(gh):
     responses.get(f"{API}/actions/runs/5", status=404, json={"message": "Not Found"})
     with pytest.raises(GitHubError, match="404"):
