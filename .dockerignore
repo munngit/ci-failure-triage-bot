@@ -7,3 +7,4 @@ demo-repo
 **/__pycache__
 *.pdf
 PROJECT.md
+data

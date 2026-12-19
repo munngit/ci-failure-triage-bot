@@ -129,7 +129,7 @@ celerybeat.pid
 
 # Environments
 .env
-.venv
+.venv/
 env/
 venv/
 ENV/
@@ -181,3 +181,13 @@ cython_debug/
 .cursorindexingignore
 PROJECT.md
 *.pdf
+
+# FailFix local result history (SQLite)
+data/
+
+# Cached LLM answers from eval/evaluate.py (they quote log lines, which may hold secrets)
+eval/cache/
+
+# Downloaded CI logs (eval/labels.csv keeps the run URLs)
+eval/logs/*
+!eval/logs/.gitkeep
