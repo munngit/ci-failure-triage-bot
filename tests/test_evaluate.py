@@ -239,6 +239,7 @@ def test_flaky_trials_are_scored_from_the_attempts(tmp_path, capsys):
     assert "| REAL FAILURE | 1 | 1 of 1 |" in text
     assert "| none | 1 | 1 of 1 |" in text
     assert "Not scored: 1" in text
+    assert "a flaky test that fails twice in a row is called REAL FAILURE" in text
     assert "trial 2: expected_verdict says PENDING" in capsys.readouterr().out
 
 

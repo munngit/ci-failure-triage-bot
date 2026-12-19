@@ -85,4 +85,12 @@ Rows are the true category; columns are the prediction.
 
 ## Flaky detection (demo repository)
 
-No flaky trials recorded yet in `flaky_trials.csv`.
+Trials recorded: 10
+
+| What happened | Expected verdict | Trials | Correct |
+|---|---|---|---|
+| Failed, then passed on the re-run | FLAKY | 2 | 2 of 2 |
+| Failed twice | REAL FAILURE | 4 | 4 of 4 |
+| Passed first time (no comment expected) | none | 4 | 4 of 4 |
+
+Correct means that FailFix's verdict follows the flaky rule for the two attempts. It does not mean that the test is or is not flaky: a flaky test that fails twice in a row is called REAL FAILURE.

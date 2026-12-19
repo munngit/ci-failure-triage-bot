@@ -300,6 +300,8 @@ def flaky_lines(trials: list[dict]) -> list[str]:
         verdicts = [t["verdict"] for t in trials if t["expected"] == expected]
         correct = f"{verdicts.count(expected)} of {len(verdicts)}" if verdicts else "–"
         lines.append(f"| {description} | {expected.lower() if expected == 'NONE' else expected} | {len(verdicts)} | {correct} |")
+    lines += ["", "Correct means that FailFix's verdict follows the flaky rule for the two attempts. It does not mean that "
+              "the test is or is not flaky: a flaky test that fails twice in a row is called REAL FAILURE."]
     unscored = sum(t["expected"] is None for t in trials)
     if unscored:
         lines += ["", f"Not scored: {unscored} (failed, but there was no re-run to compare with)."]
