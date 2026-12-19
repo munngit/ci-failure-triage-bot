@@ -5,10 +5,14 @@ Everything FailFix needs from GitHub lives here:
   - download a job's log,
   - find the pull request for a commit,
   - create the PR comment, or edit it if FailFix already commented on this run.
-(Phase 2 adds: trigger a re-run and compare attempts.)
+  - (Phase 2) re-run the failed jobs, read the jobs of each run attempt, wait
+    for a re-run to finish, list recent runs, and list all issue comments
+    (used by the history sync).
 
 The token comes from the GITHUB_TOKEN environment variable / secret.
 """
+
+import time
 
 import requests
 
@@ -80,6 +84,45 @@ class GitHubClient:
         jobs = self._get_all(f"/actions/runs/{run_id}/jobs?filter=latest", key="jobs")
         return [job for job in jobs if job.get("conclusion") in FAILED_CONCLUSIONS]
 
+    def get_attempt(self, run_id: int, attempt: int) -> dict:
+        """The run as it was on one attempt (status, conclusion, head_sha)."""
+        return self._request("GET", f"/actions/runs/{run_id}/attempts/{attempt}").json()
+
+    def get_attempt_jobs(self, run_id: int, attempt: int) -> list[dict]:
+        """ALL jobs of one attempt of a run (passed and failed)."""
+        return self._get_all(f"/actions/runs/{run_id}/attempts/{attempt}/jobs", key="jobs")
+
+    def rerun_failed_jobs(self, run_id: int) -> None:
+        """Ask GitHub to re-run only the failed jobs. This creates the next attempt
+        of the SAME run, so the commit SHA cannot change (needs `actions: write`)."""
+        self._request("POST", f"/actions/runs/{run_id}/rerun-failed-jobs")
+
+    def wait_for_attempt(self, run_id: int, attempt: int, timeout_s: float, poll_s: float = 20,
+                         sleep=time.sleep, clock=time.monotonic) -> dict | None:
+        """Check every `poll_s` seconds until the attempt has finished.
+
+        Returns the finished attempt, or None if it did not finish within
+        `timeout_s` (then the comment simply stays PENDING). `sleep` and `clock`
+        can be replaced in tests so they run instantly.
+        """
+        deadline = clock() + timeout_s
+        while True:
+            try:
+                run = self.get_attempt(run_id, attempt)
+                if run.get("status") == "completed":
+                    return run
+            except GitHubError:
+                pass  # the new attempt may not exist for a few seconds after the re-run request
+            if clock() + poll_s > deadline:
+                return None
+            sleep(poll_s)
+
+    def list_recent_runs(self, workflow_id: int, limit: int = 20) -> list[dict]:
+        """The latest runs of one workflow (any result), newest first."""
+        params = {"per_page": max(1, min(100, limit))}
+        return self._request("GET", f"/actions/workflows/{workflow_id}/runs", params=params).json().get(
+            "workflow_runs", [])
+
     def get_job_log(self, job_id: int) -> str:
         """Download the plain-text log of one job.
 
@@ -107,6 +150,10 @@ class GitHubClient:
             if marker in (comment.get("body") or ""):
                 return comment
         return None
+
+    def list_issue_comments(self) -> list[dict]:
+        """Every comment on every issue/PR of the repository (used by the history sync)."""
+        return self._get_all("/issues/comments")
 
     def upsert_comment(self, pr_number: int, body: str, marker: str) -> dict:
         """Edit our existing comment if there is one; otherwise create a new one.

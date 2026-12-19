@@ -1,5 +1,8 @@
 from failfix.classifier_regex import Classification
-from failfix.comment import FLAKY_NOT_CHECKED, JobReport, render_comment
+from failfix.comment import FLAKY_NOT_CHECKED, JobReport, build_records, render_comment
+from failfix.config import FLAKY_RULE
+from failfix.flaky import JobVerdict, Verdict
+from failfix.history import decode_data_block
 from failfix.github_client import comment_marker
 
 
@@ -56,3 +59,41 @@ def test_no_failed_jobs_message():
 def test_flaky_verdict_slot_is_used_when_given():
     report = JobReport("tests", _classification(), flaky_verdict="🟡 FLAKY — passed on re-run")
     assert "🟡 FLAKY" in render_comment(1, [report])
+
+
+def test_verdict_icons_and_reason():
+    for verdict, icon in [(Verdict.FLAKY, "🟡 FLAKY"), (Verdict.REAL, "🔴 REAL FAILURE"),
+                          (Verdict.PENDING, "⏳ PENDING")]:
+        report = JobReport("tests", _classification(), flaky_verdict=JobVerdict(verdict, "because."))
+        assert f"**Real or flaky:** {icon} — because." in render_comment(1, [report])
+
+
+def test_rule_is_quoted_word_for_word():
+    assert FLAKY_RULE in render_comment(1, [JobReport("tests", _classification())])
+
+
+def test_flip_history_line_only_when_checked():
+    assert "flipped" not in render_comment(1, [JobReport("tests", _classification())])
+    body = render_comment(1, [JobReport("tests", _classification(), flips=3)])
+    assert "flipped fail→pass on 3 other run(s) in the last 20 runs" in body
+    assert "not used for the verdict" in body
+
+
+def test_hidden_data_block_round_trip():
+    report = JobReport("tests", _classification(method="regex", fallback_reason="no key"),
+                       flaky_verdict=JobVerdict(Verdict.FLAKY, "x"))
+    records = build_records("student/demo", 9, [report], "abc", "https://x/run/9", 2)
+    body = render_comment(9, [report], records=records)
+    data = decode_data_block(body)
+    assert data[0]["verdict"] == "FLAKY"
+    assert data[0]["classifier"] == "regex-fallback"
+    assert data[0]["category"] == "test"
+
+
+def test_long_comment_is_truncated_but_keeps_data_block():
+    report = JobReport("tests", _classification(explanation="x" * 70000))
+    records = build_records("r/r", 1, [report], None, None, 1)
+    body = render_comment(1, [report], records=records)
+    assert len(body) < 65536
+    assert "comment truncated" in body
+    assert decode_data_block(body)[0]["job_name"] == "tests"
