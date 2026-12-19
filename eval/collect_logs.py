@@ -1,6 +1,6 @@
 """Download failed GitHub Actions job logs from public repositories for labelling.
 
-Usage (needs a GitHub token in the GITHUB_TOKEN environment variable):
+Usage (needs a GitHub token in GITHUB_TOKEN, set in .env or the environment):
 
     python eval/collect_logs.py --repos-file eval/repos.txt --per-repo 5 --max-total 50
     python eval/collect_logs.py --repos psf/requests pallets/flask
@@ -24,6 +24,7 @@ from pathlib import Path
 # Allow "python eval/collect_logs.py" from the project root to import the failfix package.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from failfix.config import load_env_file  # noqa: E402
 from failfix.github_client import GitHubClient, GitHubError  # noqa: E402
 
 EVAL_DIR = Path(__file__).resolve().parent
@@ -99,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--labels", type=Path, default=EVAL_DIR / "labels.csv")
     args = parser.parse_args(argv)
 
+    load_env_file()
     token = os.getenv("GITHUB_TOKEN")
     if not token:
         print("Please set GITHUB_TOKEN (a personal access token; public-repo read access is enough).")
