@@ -1,25 +1,15 @@
 """FailFix entry point.
 
-Two ways to run it:
+Action mode (inside GitHub Actions, triggered by workflow_run):
+    python -m failfix.main
+  - attempt 1 failed: classify the failed jobs, re-run them once, post a PENDING
+    comment, wait for attempt 2, then edit the comment with the verdict.
+  - attempt 2 or later finished: compare it with the previous attempt and edit
+    the comment (covers the case where the first run stopped waiting).
 
-1. ACTION MODE (inside GitHub Actions, the normal case):
-       python -m failfix.main
-   Reads the `workflow_run` event that GitHub wrote to $GITHUB_EVENT_PATH.
-
-   a) The CI run FAILED on attempt 1:
-        classify every failed job -> re-run the failed jobs once (attempt 2)
-        -> post the comment with verdict PENDING -> wait for attempt 2
-        -> compare the attempts -> EDIT the same comment with FLAKY / REAL FAILURE.
-   b) The event is for attempt 2 or later (passed OR failed):
-        compare it with the attempt before -> edit the same comment.
-      (This is a safety net: if (a) stopped waiting, (b) still finishes the job.)
-
-2. LOCAL MODE (on your own computer, for testing and demos):
-       python -m failfix.main --log-file tests/fixtures/dependency.txt
-       python -m failfix.main --run-id 123456 --repo owner/repo --dry-run
-   The first classifies a saved log file and prints the comment.
-   The second analyses a real GitHub run (no re-run is started) and prints the
-   comment WITHOUT posting it; it also saves the result in the local history.
+Local mode:
+    python -m failfix.main --log-file path/to/log.txt
+    python -m failfix.main --run-id 123456 --repo owner/repo --dry-run
 """
 
 import argparse
@@ -37,12 +27,12 @@ from .github_client import GitHubClient, GitHubError, comment_marker
 from .history import decode_data_block, save_records
 from .log_extractor import extract_failure_section
 
-# Kept under its Phase 1 name; the logic now lives in flaky.py.
+# Older name for flaky.failed_step, kept because tests/test_main.py imports it.
 failed_step_name = failed_step
 
 
 def analyse_log(raw_log: str, config: Config, regex_only: bool = False, llm_client=None):
-    """The core pipeline for ONE log: extract the failing section, then classify it."""
+    """Extract the failing section of one log and classify it."""
     section = extract_failure_section(raw_log, config.context_lines, config.max_log_chars)
     if regex_only:
         return classify_with_regex(section)
@@ -51,7 +41,7 @@ def analyse_log(raw_log: str, config: Config, regex_only: bool = False, llm_clie
 
 def build_reports(gh: GitHubClient, failed_jobs: list[dict], config: Config, regex_only: bool = False,
                   llm_client=None) -> list[JobReport]:
-    """Download and analyse the log of every failed job."""
+    """Download and classify the log of every failed job."""
     reports = []
     for job in failed_jobs:
         try:
@@ -70,11 +60,7 @@ def build_reports(gh: GitHubClient, failed_jobs: list[dict], config: Config, reg
 
 
 def add_flip_counts(gh: GitHubClient, run: dict, reports: list[JobReport], config: Config) -> None:
-    """Secondary signal: count fail->pass flips of each job on OTHER recent runs.
-
-    Only runs that were re-run (attempt > 1) can contain a flip, so only those
-    cost extra API calls. Any API problem just leaves the count empty.
-    """
+    """Count fail->pass flips of each job on other recent runs. API errors leave counts unset."""
     workflow_id = run.get("workflow_id")
     if not workflow_id or not reports:
         return
@@ -82,10 +68,10 @@ def add_flip_counts(gh: GitHubClient, run: dict, reports: list[JobReport], confi
         other_runs = []
         for other in gh.list_recent_runs(workflow_id, config.flip_window):
             if other.get("id") == run.get("id"):
-                continue                         # "other" runs only
+                continue
             attempts = other.get("run_attempt") or 1
             if attempts < 2:
-                continue                         # never re-run, so it cannot contain a flip
+                continue                         # never re-run, so no flip
             other_runs.append([gh.get_attempt_jobs(other["id"], n) for n in range(1, attempts + 1)])
     except GitHubError as exc:
         print(f"[failfix] could not read recent runs for the flip history: {exc}")
@@ -100,8 +86,7 @@ def apply_verdicts(reports: list[JobReport], verdicts: dict[str, JobVerdict]) ->
 
 
 def find_failed_attempt(gh: GitHubClient, run_id: int, attempt: int) -> tuple[int, list[dict]]:
-    """Which attempt does the report describe? Normally the one BEFORE the latest
-    (the failure that was re-run). If that attempt did not fail, the latest one."""
+    """Return the attempt to report: the previous one if it failed, else the latest."""
     if attempt >= 2:
         previous = gh.get_attempt_jobs(run_id, attempt - 1)
         if any(job_failed(j) for j in previous):
@@ -110,7 +95,7 @@ def find_failed_attempt(gh: GitHubClient, run_id: int, attempt: int) -> tuple[in
 
 
 def write_step_summary(markdown: str) -> None:
-    """Also show the report on the Actions run page (works even when there is no PR)."""
+    """Append the report to the Actions job summary."""
     path = os.getenv("GITHUB_STEP_SUMMARY")
     if path:
         with open(path, "a", encoding="utf-8") as f:
@@ -118,16 +103,15 @@ def write_step_summary(markdown: str) -> None:
 
 
 def save_history(config: Config, records: list[dict]) -> None:
-    """Save results locally. Never let a history problem stop the bot."""
+    """Save results locally; errors are logged, never raised."""
     try:
         save_records(config.history_db, records)
-    except Exception as exc:  # noqa: BLE001 - the comment matters more than the history
+    except Exception as exc:  # noqa: BLE001
         print(f"[failfix] could not save history to {config.history_db}: {exc}")
 
 
 class Publisher:
-    """Renders the comment and creates/edits it. Called once with PENDING and
-    again with the final verdict; both times it edits the SAME comment."""
+    """Renders the comment and creates or edits the single comment for the run."""
 
     def __init__(self, gh: GitHubClient, config: Config, run: dict, pr_number: int | None):
         self.gh, self.config, self.run, self.pr_number = gh, config, run, pr_number
@@ -153,7 +137,7 @@ class Publisher:
 
 
 def already_final(gh: GitHubClient, pr_number: int | None, run_id: int, attempt: int) -> bool:
-    """True if our comment already shows a final verdict for this attempt (no work to do)."""
+    """True if the comment already holds a final verdict for this attempt."""
     if pr_number is None:
         return False
     existing = gh.find_comment(pr_number, comment_marker(run_id))
@@ -163,7 +147,7 @@ def already_final(gh: GitHubClient, pr_number: int | None, run_id: int, attempt:
 
 
 def first_failure(gh, config, run, publisher, regex_only, llm_client) -> int:
-    """Path (a): attempt 1 failed. Classify, re-run once, wait, compare, edit."""
+    """Attempt 1 failed: classify, re-run once, wait, compare, edit the comment."""
     run_id, sha = run["id"], run.get("head_sha")
     failed_jobs = [j for j in gh.get_attempt_jobs(run_id, 1) if job_failed(j)]
     reports = build_reports(gh, failed_jobs, config, regex_only, llm_client)
@@ -180,7 +164,7 @@ def first_failure(gh, config, run, publisher, regex_only, llm_client) -> int:
         publisher.publish(reports, 1, None, final=True)
         return 0
 
-    pending = compare_attempts(failed_jobs, [], 1, 2, sha, sha)   # no attempt-2 jobs yet -> PENDING
+    pending = compare_attempts(failed_jobs, [], 1, 2, sha, sha)
     apply_verdicts(reports, pending)
     publisher.publish(reports, 1, 2, final=False)
 
@@ -201,7 +185,7 @@ def first_failure(gh, config, run, publisher, regex_only, llm_client) -> int:
 
 
 def later_attempt(gh, config, run, publisher, regex_only, llm_client) -> int:
-    """Path (b): an event for attempt >= 2. Compare with the attempt before; never re-run again."""
+    """Attempt 2 or later finished: compare with the previous attempt; no further re-run."""
     run_id, attempt, sha = run["id"], run["run_attempt"], run.get("head_sha")
     if already_final(gh, publisher.pr_number, run_id, attempt):
         print(f"[failfix] the comment already has the final verdict for attempt {attempt}; nothing to do.")
@@ -229,7 +213,7 @@ def later_attempt(gh, config, run, publisher, regex_only, llm_client) -> int:
 
 
 def run_action(config: Config, regex_only: bool = False, llm_client=None) -> int:
-    """ACTION MODE: triggered by a `workflow_run` event."""
+    """Handle a workflow_run event."""
     if not config.event_path or not Path(config.event_path).exists():
         print("[failfix] GITHUB_EVENT_PATH is missing; are we running inside GitHub Actions?")
         return 1
@@ -252,7 +236,7 @@ def run_action(config: Config, regex_only: bool = False, llm_client=None) -> int
     print(f"[failfix] run {run['id']} attempt {attempt} ({conclusion}) on commit {run.get('head_sha')}")
     try:
         gh = GitHubClient(config.github_token, config.repository, config.api_url)
-        # The event lists PRs for branches in the same repo; otherwise ask the API.
+        # The event only lists PRs from the same repository; otherwise ask the API.
         pulls = run.get("pull_requests") or []
         sha = run.get("head_sha")
         pr_number = pulls[0]["number"] if pulls else (gh.find_pr_for_commit(sha) if sha else None)
@@ -266,7 +250,7 @@ def run_action(config: Config, regex_only: bool = False, llm_client=None) -> int
 
 
 def run_local(config: Config, run_id: int, dry_run: bool, regex_only: bool) -> int:
-    """LOCAL MODE for a real run: analyse it as it is now (never starts a re-run)."""
+    """Analyse an existing run without starting a re-run."""
     try:
         gh = GitHubClient(config.github_token, config.repository, config.api_url)
         run = gh.get_run(run_id)
@@ -302,7 +286,7 @@ def run_local(config: Config, run_id: int, dry_run: bool, regex_only: bool) -> i
 
 
 def main(argv: list[str] | None = None) -> int:
-    # Windows terminals may not print emoji without this.
+    # Allow emoji output on Windows consoles.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 

@@ -1,16 +1,9 @@
-"""Blind labelling helper: shows one log at a time and saves YOUR category.
-
-Usage:
+"""Blind labelling tool: shows one unlabelled log at a time and saves the chosen category.
 
     python eval/label_logs.py --labeller "Your Name"
 
-For each log without a label it shows the failing part, the run link and the path of
-the full log. You type a category; it is saved to eval/labels.csv straight away, so
-you can stop at any time and continue later.
-
-BLIND means the labels must not be influenced by FailFix. This script never runs a
-classifier, never reads the LLM cache or the results files, and so cannot show a
-prediction. Finish labelling BEFORE running eval/evaluate.py.
+Each label is written to eval/labels.csv immediately. The tool never runs a
+classifier or reads any prediction, so labels cannot be influenced by FailFix.
 """
 
 import argparse
@@ -19,7 +12,7 @@ import os
 import sys
 from pathlib import Path
 
-# Allow "python eval/label_logs.py" from the project root to import the failfix package.
+# Make the failfix package importable when run as a script.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from failfix.config import CATEGORIES  # noqa: E402
@@ -38,13 +31,13 @@ DEFINITIONS = {
 
 
 def read_rows(path: Path) -> tuple[list[str], list[dict]]:
-    with path.open(newline="", encoding="utf-8-sig") as f:   # -sig: Excel adds a BOM
+    with path.open(newline="", encoding="utf-8-sig") as f:   # utf-8-sig: files saved by Excel start with a BOM
         reader = csv.DictReader(f)
         return list(reader.fieldnames or []), list(reader)
 
 
 def save_rows(path: Path, columns: list[str], rows: list[dict]) -> None:
-    """Write a second file, then swap it in, so stopping halfway cannot damage the labels."""
+    """Write atomically via a temporary file."""
     temp = path.with_suffix(".tmp")
     with temp.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=columns)
@@ -54,7 +47,7 @@ def save_rows(path: Path, columns: list[str], rows: list[dict]) -> None:
 
 
 def parse_choice(text: str) -> str | None:
-    """Turn '2', 'test' or 'TEST' into a category; None if it is not one."""
+    """Map a number or category name to a category; None if invalid."""
     text = text.strip().lower()
     if text.isdigit() and 1 <= int(text) <= len(CATEGORIES):
         return CATEGORIES[int(text) - 1]
@@ -75,14 +68,14 @@ def show(row: dict, log_path: Path, position: str) -> None:
 
 
 def label_all(labels_path: Path, logs_dir: Path, labeller: str, ask=input) -> int:
-    """Go through the unlabelled logs. Returns how many labels were saved."""
+    """Label the unlabelled logs interactively; return the number saved."""
     columns, rows = read_rows(labels_path)
     waiting = [r for r in rows if not (r.get("true_category") or "").strip()]
     ready = [r for r in waiting if (logs_dir / f"{r['log_id']}.txt").exists()]
     if len(ready) < len(waiting):
         print(f"{len(waiting) - len(ready)} unlabelled logs have no file in {logs_dir} and are left out.")
 
-    done: list[dict] = []          # rows labelled in this session, for "back"
+    done: list[dict] = []          # labelled this session, for "back"
     index = 0
     while index < len(ready):
         row = ready[index]

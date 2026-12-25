@@ -1,4 +1,4 @@
-# Runtime dependencies (installed in the Docker image)
+# Runtime dependencies (Docker image)
 requests>=2.31
 anthropic>=2.0,<3
 groq>=1.0,<2

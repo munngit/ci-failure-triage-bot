@@ -11,7 +11,7 @@ from failfix.classifier_regex import Classification
 
 from .conftest import load_fixture
 
-# eval/ is a folder of scripts, not a package, so load the file directly.
+# eval/ is not a package; load the module from its file path.
 _spec = importlib.util.spec_from_file_location("evaluate", Path(__file__).parent.parent / "eval" / "evaluate.py")
 ev = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ev)

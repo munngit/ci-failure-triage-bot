@@ -1,18 +1,11 @@
 """Download failed GitHub Actions job logs from public repositories for labelling.
 
-Usage (needs a GitHub token in GITHUB_TOKEN, set in .env or the environment):
-
     python eval/collect_logs.py --repos-file eval/repos.txt --per-repo 5 --max-total 50
     python eval/collect_logs.py --repos psf/requests pallets/flask
 
-What it does:
-  1. For each repo, lists recent workflow runs whose conclusion is "failure".
-  2. For each failed job in those runs, downloads the job log to
-     eval/logs/<log_id>.txt   (".txt", because the .gitignore ignores "*.log").
-  3. Adds one row per log to eval/labels.csv with `true_category` LEFT EMPTY.
-     The labels are filled in BY HAND by the labeller. This script never guesses them.
-
-Running it again skips logs that were already downloaded, so it is safe to repeat.
+Needs GITHUB_TOKEN. Each failed job log is saved as eval/logs/<log_id>.txt and
+added to eval/labels.csv with an empty true_category. Logs already collected
+are skipped.
 """
 
 import argparse
@@ -21,7 +14,7 @@ import os
 import sys
 from pathlib import Path
 
-# Allow "python eval/collect_logs.py" from the project root to import the failfix package.
+# Make the failfix package importable when run as a script.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from failfix.config import load_env_file  # noqa: E402
@@ -62,7 +55,7 @@ def collect_from_repo(repo: str, token: str, per_repo: int, out_dir: Path, known
     """Download up to `per_repo` failed job logs from one repository."""
     gh = GitHubClient(token, repo)
     rows: list[dict] = []
-    # Look at a few more runs than needed, because some have no downloadable logs.
+    # Some runs have no downloadable logs, so look at more than needed.
     for run in gh.list_failed_runs(limit=per_repo * 3):
         if len(rows) >= per_repo:
             break
@@ -79,7 +72,7 @@ def collect_from_repo(repo: str, token: str, per_repo: int, out_dir: Path, known
                 continue
             try:
                 log_text = gh.get_job_log(job["id"])
-            except GitHubError as exc:  # logs expire after ~90 days
+            except GitHubError as exc:  # logs expire after about 90 days
                 print(f"  skip job {job['id']}: {exc}")
                 continue
             (out_dir / f"{log_id}.txt").write_text(log_text, encoding="utf-8")

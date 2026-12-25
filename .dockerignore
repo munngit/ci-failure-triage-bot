@@ -1,10 +1,10 @@
-.venv
 .git
+.venv
 .env
-tests
-eval
-demo-repo
 **/__pycache__
-*.pdf
-PROJECT.md
+dashboard
 data
+demo-repo
+eval
+tests
+*.pdf

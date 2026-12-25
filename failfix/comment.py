@@ -1,14 +1,7 @@
-"""Turns FailFix's results into the Markdown text of the PR comment.
+"""Markdown rendering of the PR comment.
 
-This file only builds text; it does not talk to GitHub. That keeps it easy to
-test: give it results, check the Markdown it returns.
-
-The comment has:
-  - a hidden marker <!-- failfix:run-ID --> so FailFix can find and EDIT its
-    own comment later (one comment per run, never duplicates),
-  - one section per failed job: what broke, evidence, fix, real or flaky,
-  - the flaky rule, word for word, in a collapsible block,
-  - a hidden data block with the results for the history sync (history.py).
+The comment contains a hidden run marker (so it can be edited later), one
+section per failed job, the flaky rule, and a hidden data block for history.py.
 """
 
 import re
@@ -23,7 +16,6 @@ from .history import encode_data_block
 
 GITHUB_COMMENT_LIMIT = 65000  # GitHub rejects comments longer than 65,536 characters
 
-# Shown when no re-run information exists (e.g. local --log-file mode, or the re-run could not start).
 FLAKY_NOT_CHECKED = "⚪ NOT CHECKED — no re-run of this job was available to compare."
 
 VERDICT_ICONS = {
@@ -36,14 +28,12 @@ VERDICT_ICONS = {
 
 @dataclass
 class JobReport:
-    """Everything we know about one failed job."""
-
     job_name: str
     classification: Classification
     failed_step: str | None = None
     job_url: str | None = None
     flaky_verdict: JobVerdict | str | None = None
-    flips: int | None = None          # secondary signal, None = not checked
+    flips: int | None = None          # None = not checked
     flip_window: int = 20
 
 
@@ -56,18 +46,17 @@ def _code_block(lines: list[str]) -> str:
 
 
 def classified_by(c: Classification, model: str | None = None) -> str:
-    """The line that tells the reader how the result was produced."""
     if c.method == "llm":
         label = f"LLM ({model})" if model else "LLM"
         note = f" · evidence from {c.extra['evidence_source']}" if c.extra.get("evidence_source") else ""
-        return f"_Classified by: {label} (fallback: regex){note}_"
+        return f"_Classified by: {label}{note} · fallback if the LLM fails: regex_"
     if c.fallback_reason:
         return f"_Classified by regex fallback (LLM not used: {c.fallback_reason})_"
     return "_Classified by: regex_"
 
 
 def classifier_label(c: Classification) -> str:
-    """Short name saved in the history: llm, regex-fallback or regex."""
+    """llm, regex-fallback or regex."""
     if c.method == "llm":
         return "llm"
     return "regex-fallback" if c.fallback_reason else "regex"
@@ -119,7 +108,7 @@ def render_job(report: JobReport, model: str | None = None) -> str:
 
 def build_records(repo: str | None, run_id: int, reports: list[JobReport], head_sha: str | None,
                   run_url: str | None, attempt: int | None) -> list[dict]:
-    """The machine-readable version of the comment (one dict per failed job)."""
+    """One history record per failed job."""
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     return [{
         "repo": repo, "run_id": run_id, "attempt": attempt, "job_name": r.job_name,
@@ -140,9 +129,9 @@ def render_comment(
     rerun_attempt: int | None = None,
     records: list[dict] | None = None,
 ) -> str:
-    """Build the full comment: marker, header, one section per failed job, the rule, hidden data.
+    """Render the comment: marker, header, one section per job, the rule and the data block.
 
-    `attempt` is the attempt that failed; `rerun_attempt` the re-run it was compared with.
+    `attempt` is the failed attempt; `rerun_attempt` the re-run it was compared with.
     """
     header = "### 🔧 FailFix report"
     run_text = f"run #{run_id}"

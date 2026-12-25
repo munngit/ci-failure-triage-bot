@@ -6,7 +6,7 @@ from pathlib import Path
 
 import responses
 
-# eval/ is a folder of scripts, not a package, so load the file directly.
+# eval/ is not a package; load the module from its file path.
 _spec = importlib.util.spec_from_file_location(
     "collect_logs", Path(__file__).parent.parent / "eval" / "collect_logs.py")
 collect_logs = importlib.util.module_from_spec(_spec)

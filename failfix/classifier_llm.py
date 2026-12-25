@@ -1,17 +1,9 @@
-"""LLM classifier: asks Groq or Claude to classify the failure, with a regex safety net.
+"""LLM classifier (Groq or Claude) with schema validation and a regex fallback.
 
-FAILFIX_PROVIDER picks the service: "groq" (default) or "anthropic" (Claude).
-
-Flow:
-  1. Send the extracted log section to the LLM and ask for JSON ONLY:
-       {"category", "explanation", "evidence_lines", "suggested_fix"}
-  2. VALIDATE the reply: correct keys, a category from the fixed list, and
-     evidence lines that really appear in the log (an LLM can invent quotes).
-  3. If ANYTHING goes wrong (no API key, timeout, API error, refusal, bad JSON,
-     failed validation) we fall back to the regex classifier and record why,
-     so the PR comment can say "classified by regex fallback".
-
-This function never raises: the bot always produces a result.
+The reply must match OUTPUT_SCHEMA. Evidence lines not found in the log are
+dropped. Any failure (missing key, timeout, API error, refusal, invalid reply)
+falls back to the regex classifier, recording the reason; classify_with_llm
+never raises.
 """
 
 import json
@@ -42,15 +34,13 @@ Rules:
 - "suggested_fix": one concrete, short action.
 - Reply with JSON only. Allowed categories: {", ".join(CATEGORIES)}."""
 
-# Groq's free plan has low limits, so HTTP 429 is retried, but only briefly.
-RATE_LIMIT_RETRIES = 2      # extra tries after the first 429
-MAX_RETRY_WAIT = 20         # seconds; if Groq asks for longer, use the regex fallback at once
+RATE_LIMIT_RETRIES = 2      # retries after an HTTP 429
+MAX_RETRY_WAIT = 20         # seconds; longer requested waits fall back immediately
 
-# Fallback reasons that eval/evaluate.py also checks for.
+# Also checked by eval/evaluate.py.
 RATE_LIMIT_REASON = "LLM rate limit reached"
 DAILY_LIMIT_REASON = "LLM daily limit reached"
 
-# JSON schema sent to the API so the reply is forced into this shape.
 OUTPUT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -65,16 +55,15 @@ OUTPUT_SCHEMA = {
 
 
 class LLMOutputError(ValueError):
-    """Raised when the LLM's reply is not valid JSON of the required shape."""
+    """The reply is not valid JSON of the required shape."""
 
 
 def _normalise(text: str) -> str:
-    """Collapse whitespace so small spacing differences don't fail the evidence check."""
     return re.sub(r"\s+", " ", text).strip()
 
 
 def parse_llm_json(text: str) -> dict:
-    """Turn the model's text into a dict. Tolerates ```json fences, nothing else."""
+    """Parse the reply as a JSON object; a ```json fence is allowed."""
     text = text.strip()
     fenced = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, re.DOTALL)
     if fenced:
@@ -89,7 +78,7 @@ def parse_llm_json(text: str) -> dict:
 
 
 def validate_llm_output(data: dict, section: str) -> Classification:
-    """Check every field. Raise LLMOutputError if the reply cannot be trusted."""
+    """Validate every field; raise LLMOutputError if the reply is unusable."""
     for key in ("category", "explanation", "evidence_lines", "suggested_fix"):
         if key not in data:
             raise LLMOutputError(f"missing key '{key}'")
@@ -109,7 +98,7 @@ def validate_llm_output(data: dict, section: str) -> Classification:
     if not isinstance(evidence, list) or not all(isinstance(x, str) for x in evidence):
         raise LLMOutputError("evidence_lines is not a list of strings")
 
-    # Anti-hallucination check: keep only evidence lines that really exist in the log.
+    # Keep only evidence lines that occur in the log.
     log_text = _normalise(section)
     real_evidence = [line.strip() for line in evidence if line.strip() and _normalise(line) in log_text]
 
@@ -121,21 +110,16 @@ def validate_llm_output(data: dict, section: str) -> Classification:
         method="llm",
     )
     if not real_evidence:
-        # The category may still be right, but the quotes were not real.
-        # Use the regex classifier's evidence (always real lines) instead.
         result.evidence_lines = classify_with_regex(section).evidence_lines
         result.extra["evidence_source"] = "regex (LLM quotes were not found in the log)"
     return result
 
 
 def _call_claude(section: str, config: Config, client) -> str:
-    """Send one request to Claude and return the text of the reply."""
     response = client.messages.create(
         model=config.model,
         max_tokens=4096,
         system=SYSTEM_PROMPT,
-        # effort "low": classification is a simple task, so keep it fast and cheap.
-        # format json_schema: the API constrains the reply to our JSON shape.
         output_config={
             "effort": "low",
             "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
@@ -153,16 +137,12 @@ def _call_claude(section: str, config: Config, client) -> str:
 
 
 def _call_groq(section: str, config: Config, client) -> str:
-    """Send one request to Groq and return the text of the reply."""
     options = {}
     if config.model.startswith("openai/gpt-oss"):
-        # Same idea as Claude's effort "low". Other Groq models may reject this option.
-        options["reasoning_effort"] = "low"
+        options["reasoning_effort"] = "low"     # not accepted by every Groq model
     response = client.chat.completions.create(
         model=config.model,
-        # Kept small because the free plan has a low tokens-per-minute limit.
-        max_completion_tokens=2048,
-        # strict: the API constrains the reply to our JSON shape.
+        max_completion_tokens=2048,             # free-plan tokens-per-minute limit
         response_format={
             "type": "json_schema",
             "json_schema": {"name": "ci_failure", "strict": True, "schema": OUTPUT_SCHEMA},
@@ -186,12 +166,12 @@ def _call_groq(section: str, config: Config, client) -> str:
 
 
 def _is_daily_limit(exc: Exception) -> bool:
-    """Groq's 429 message names the limit, e.g. "... on tokens per day (TPD): Limit ..."."""
+    """Groq's 429 message names the exhausted limit, e.g. "tokens per day (TPD)"."""
     return re.search(r"\bper day\b|\bTPD\b|\bRPD\b", str(exc)) is not None
 
 
 def _retry_wait(exc: groq.RateLimitError, retry_number: int) -> float:
-    """Seconds to wait after an HTTP 429: what Groq asks for, otherwise 2s then 4s."""
+    """The retry-after header, otherwise 2 s then 4 s."""
     try:
         return max(0.0, float(exc.response.headers["retry-after"]))
     except (KeyError, ValueError):
@@ -199,11 +179,7 @@ def _retry_wait(exc: groq.RateLimitError, retry_number: int) -> float:
 
 
 def _call_groq_with_retry(section: str, config: Config, client) -> str:
-    """Call Groq, retrying briefly on HTTP 429 (rate limit).
-
-    If Groq asks for a long wait (e.g. the DAILY limit is used up), waiting is
-    pointless, so the error is passed on and the regex fallback takes over.
-    """
+    """Call Groq, retrying briefly on HTTP 429. Long waits and daily limits are re-raised."""
     for retry_number in range(RATE_LIMIT_RETRIES):
         try:
             return _call_groq(section, config, client)
@@ -217,15 +193,11 @@ def _call_groq_with_retry(section: str, config: Config, client) -> str:
 
 
 def classify_with_llm(section: str, config: Config, client=None) -> Classification:
-    """Classify with the configured provider; on any failure return the regex result instead.
-
-    `client` can be passed in by tests (a fake). Normally it is created here.
-    """
+    """Classify with the configured provider, or return the regex result on any failure."""
     if not section.strip():
         return _fallback(section, "the extracted log section was empty")
 
-    # Both SDKs use the same names for their error classes, so one set of
-    # `except` lines below (sdk.APITimeoutError, ...) covers both providers.
+    # Both SDKs expose the same exception names, handled below via `sdk`.
     if config.provider == "groq":
         sdk, call, key_name, api_key = groq, _call_groq_with_retry, "GROQ_API_KEY", config.groq_api_key
     elif config.provider == "anthropic":
@@ -239,7 +211,7 @@ def classify_with_llm(section: str, config: Config, client=None) -> Classificati
     try:
         if client is None:
             if sdk is groq:
-                # max_retries=0: _call_groq_with_retry does the retrying, with a cap on the wait.
+                # Retries are handled by _call_groq_with_retry.
                 client = groq.Groq(api_key=api_key, timeout=config.llm_timeout, max_retries=0)
             else:
                 client = anthropic.Anthropic(api_key=api_key, timeout=config.llm_timeout, max_retries=1)
@@ -257,12 +229,11 @@ def classify_with_llm(section: str, config: Config, client=None) -> Classificati
         return _fallback(section, f"LLM API error (HTTP {exc.status_code})")
     except sdk.APIConnectionError:
         return _fallback(section, "could not connect to the LLM API")
-    except Exception as exc:  # last safety net: the bot must still post a comment
+    except Exception as exc:  # noqa: BLE001 - a comment must always be posted
         return _fallback(section, f"unexpected error: {type(exc).__name__}")
 
 
 def _fallback(section: str, reason: str) -> Classification:
-    """Run the regex classifier and remember why the LLM was not used."""
     result = classify_with_regex(section)
     result.fallback_reason = reason
     return result

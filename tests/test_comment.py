@@ -29,7 +29,8 @@ def test_comment_has_marker_header_and_all_parts():
     assert "E       assert 12 == 13" in body
     assert "**Suggested fix:** Fix the expected value" in body
     assert FLAKY_NOT_CHECKED in body
-    assert "Classified by: LLM (claude-opus-5-5) (fallback: regex)" in body
+    assert "Classified by: LLM (claude-opus-5-5) · fallback if the LLM fails: regex" in body
+    assert "(fallback: regex)" not in body
     assert "step: _Run pytest_" in body
 
 

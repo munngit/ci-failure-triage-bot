@@ -122,7 +122,7 @@ def test_empty_section_falls_back_without_calling_llm(config):
     assert claude.calls == []
 
 
-# ---- the anti-hallucination check ---------------------------------------------
+# ---- evidence check ----------------------------------------------------------
 
 def test_invented_evidence_is_replaced_with_real_lines(config):
     reply = dict(GOOD_REPLY, evidence_lines=["ImportError: this line is not in the log"])

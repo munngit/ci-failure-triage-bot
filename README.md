@@ -40,7 +40,7 @@ Failed run #123 · attempt 1 · re-run: attempt 2 · commit `abc1234`
     FAILED test_stable.py::test_multiply - assert 7 == 12
 **Suggested fix:** multiply() uses `+` instead of `*` in calculator.py.
 **Real or flaky:** 🔴 REAL FAILURE — same commit (abc1234) failed on attempt 1 and failed again on re-run (attempt 2) in the same step (`Run pytest`).
-_Classified by: LLM (openai/gpt-oss-120b) (fallback: regex)_
+_Classified by: LLM (openai/gpt-oss-120b) · fallback if the LLM fails: regex_
 ```
 
 ## The flaky rule
@@ -98,30 +98,37 @@ only after the CI run is completely finished and its logs are available, and it 
 ## Project structure
 
 ```text
-failfix/
-  config.py            settings from environment variables, categories, the flaky rule
-  github_client.py     GitHub REST API: runs, jobs, logs, PRs, comments
-  log_extractor.py     clean the log and cut out the failing section
-  classifier_regex.py  regex baseline + fallback
-  classifier_llm.py    LLM classifier (Groq or Claude) with validation and fallback
-  flaky.py             the flaky rule and FLAKY / REAL FAILURE / PENDING verdicts
-  history.py           result history: SQLite + sync from PR comments
-  comment.py           render the Markdown PR comment
-  main.py              entry point (GitHub Action mode and local mode)
-tests/                 pytest unit tests (GitHub, Groq and Claude are mocked)
-eval/                  collect, label and evaluate logs
-dashboard.py           Streamlit dashboard: result history and evaluation (run_dashboard.bat starts it)
-demo-repo/             demo repository with a flaky test and broken scenarios
-action.yml, Dockerfile the GitHub Action
+ci-failure-triage-bot/
+├── action.yml               GitHub Action definition (Docker container action)
+├── Dockerfile               image the Action runs in
+├── failfix/                 the Python package
+│   ├── main.py              entry point (Action mode and local mode)
+│   ├── config.py            settings, categories and the flaky rule
+│   ├── github_client.py     GitHub REST API: runs, jobs, logs, re-runs, comments
+│   ├── log_extractor.py     cuts the failing section out of a job log
+│   ├── classifier_llm.py    LLM classifier (Groq or Claude) with validation
+│   ├── classifier_regex.py  regex fallback and evaluation baseline
+│   ├── flaky.py             FLAKY / REAL FAILURE / PENDING verdicts
+│   ├── comment.py           Markdown PR comment
+│   └── history.py           result history (SQLite, synced from PR comments)
+├── dashboard/               Streamlit dashboard (app.py, run_dashboard.bat, .streamlit/)
+├── eval/                    log collection, labels, evaluation script and results
+├── tests/                   pytest unit tests (GitHub, Groq and Claude are mocked)
+├── demo-repo/               copy of the demo repository (flaky test, broken scenarios)
+├── pyproject.toml           project metadata and pytest settings
+├── requirements.txt         runtime dependencies
+└── requirements-dev.txt     development and test dependencies
 ```
 
 ## Setup (local)
 
 ```bash
+git clone https://github.com/munngit/ci-failure-triage-bot.git
+cd ci-failure-triage-bot
 python -m venv .venv
 # Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest
+pytest                                   # 176 unit tests; GitHub, Groq and Claude are faked
 ```
 
 Secrets are **never** stored in the code. Copy `.env.example` to `.env` (git-ignored) and fill in your values, or
@@ -202,9 +209,14 @@ Every result (repo, run, job, category, verdict, classifier, time) is saved for 
 
 ### Dashboard
 
-`streamlit run dashboard.py` shows the saved results and the evaluation at <http://localhost:8501>, on your own computer
-only. On Windows, double-click `run_dashboard.bat`: it activates `.venv`, syncs the demo repository's results and starts
-the dashboard. If there is no internet, it shows the results that are already saved.
+```bash
+cd dashboard
+streamlit run app.py
+```
+
+The dashboard shows the saved results and the evaluation at <http://localhost:8501>, on your own computer only. On
+Windows, double-click `dashboard/run_dashboard.bat`: it activates `.venv`, syncs the demo repository's results and
+starts the dashboard. Without internet access it shows the results that are already saved.
 
 ## Demo repository
 
@@ -252,11 +264,27 @@ Results so far, in [eval/results.md](eval/results.md):
   test failed first in 6 trials: 2 passed on the re-run (FLAKY) and 4 failed again (REAL FAILURE). One re-run
   therefore does not always catch a flaky test.
 
+### User pilot
+
+Three users each created their own repository from the
+[failfix-flaky-demo](https://github.com/munngit/failfix-flaky-demo) template, added their own Groq key, and broke
+the build on purpose. This was a small pilot on the demo project, not a study on real projects.
+
+| User | Failure they introduced | FailFix result | Setup time | Usefulness | Would use |
+|---|---|---|---|---|---|
+| 1 | Removed the `:` after `def add(a, b)` in `calculator.py` | `syntax` (correct): found the missing colon, suggested `def add(a, b):`; REAL FAILURE | ~3 min (~4 min including waiting) | 5/5 | Yes |
+| 2 | Changed `multiply` from `*` to `+` in `calculator.py` | `test` (correct): "multiply(3, 4) returned 7 instead of 12"; REAL FAILURE | ~4 min total | 5/5 | Yes |
+| 3 | Set Python `"2.1"` in `.github/workflows/ci.yml` | `configuration` (correct): Python 2.1 not available, suggested 3.11; REAL FAILURE | ~5 min including waiting | 5/5 | Yes |
+
+Their comments: "very quick and easy to set up", "very smooth and fast setup", and "the automatic re-run check is
+very helpful".
+
 ## Limitations and future work
 
-- **No user study or second human labeller was done in this version.** There is no measurement of how much time FailFix
-  saves, and nobody has checked the AI-made labels. Future work: time how long people take to find a failure's cause with
-  and without FailFix, and have people label the logs independently and report their agreement.
+- **Only a small user pilot, and no second human labeller.** Three users tried FailFix on the demo project, with
+  self-reported times and ratings and no flaky case. How much time FailFix saves on real projects was not measured, and
+  nobody has checked the AI-made labels. Future work: time how long people take to find a failure's cause with and
+  without FailFix on real projects, and have people label the logs independently and report their agreement.
 - **The regex baseline is more accurate overall on these logs.** FailFix often calls a failure `configuration` when
   the label is `other`.
 - **The dataset is small and not a random sample.** Most categories have 3 to 7 logs, and 10 logs were added on purpose.
@@ -270,3 +298,4 @@ Results so far, in [eval/results.md](eval/results.md):
 | Flaky detection: automatic re-run, attempt comparison, verdict, comment update, result history | ✅ built |
 | Labelling guide, evaluation script, results and chart | ✅ done (limits above) |
 | Docker Action, demo repository and dashboard | ✅ built |
+| User pilot (3 users on the demo project) | ✅ done (limits above) |

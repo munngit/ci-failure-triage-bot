@@ -1,46 +1,31 @@
-"""Find the part of a CI log that explains the failure.
-
-A GitHub Actions job log can be thousands of lines long. Most of it is setup
-noise (checkout, pip install progress, etc.). This module:
-  1. cleans each line (removes colour codes and timestamps),
-  2. finds the lines that look like errors,
-  3. keeps those lines plus some context around them,
-  4. caps the total size so the LLM prompt stays small and cheap.
-"""
+"""Extract the failing section of a GitHub Actions job log."""
 
 import re
 
-# ANSI escape codes are the invisible characters that make terminal text coloured.
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-
-# GitHub prefixes every log line with a timestamp like "2026-12-02T10:15:30.1234567Z ".
 TIMESTAMP_RE = re.compile(r"^﻿?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z ?")
 
-# Lines that strongly suggest "this is where it went wrong".
 ERROR_PATTERNS = [
-    r"##\[error\]",                 # GitHub's own error marker
+    r"##\[error\]",
     r"Traceback \(most recent call last\)",
-    r"\b\w*Error\b:",               # SyntaxError:, ModuleNotFoundError:, AssertionError: ...
-    r"\bERROR\b",                   # pip "ERROR: ...", pytest "ERROR collecting"
-    r"^E\s{2,}",                    # pytest assertion detail lines start with "E   "
-    r"^FAILED\b",                   # pytest short summary
-    r"=+ .*\bfailed\b.* =+",        # pytest "==== 1 failed, 3 passed ===="
+    r"\b\w*Error\b:",
+    r"\bERROR\b",
+    r"^E\s{2,}",                    # pytest assertion detail
+    r"^FAILED\b",
+    r"=+ .*\bfailed\b.* =+",        # pytest summary line
     r"npm ERR!",
     r"\bfatal:",
     r"exceeded the maximum execution time",
-    r"(?i:\btimed out\b)",          # (?i:...) = case-insensitive just for this part
+    r"(?i:\btimed out\b)",
     r"Process completed with exit code [1-9]",
 ]
-# Case-sensitive on purpose: "ERROR" in capitals is a real error marker, while the
-# word "error" in lower case appears in many harmless lines.
+# Case-sensitive: lower-case "error" appears in many harmless lines.
 ERROR_RE = re.compile("|".join(ERROR_PATTERNS))
-
-# Lines that match ERROR_RE but are harmless noise, e.g. a test literally named "test_error".
 NOISE_RE = re.compile(r"^(PASSED|ok\b)|\bPASSED\b|0 errors?\b", re.IGNORECASE)
 
 
 def clean_line(line: str) -> str:
-    """Remove the timestamp prefix and colour codes from one log line."""
+    """Strip the timestamp prefix and ANSI colour codes."""
     line = TIMESTAMP_RE.sub("", line)
     line = ANSI_RE.sub("", line)
     return line.rstrip()
@@ -57,14 +42,11 @@ def find_error_lines(lines: list[str]) -> list[int]:
 
 
 def extract_failure_section(raw_log: str, context_lines: int = 30, max_chars: int = 12000) -> str:
-    """Return the most useful part of the log for explaining the failure.
+    """Return the error lines with surrounding context, capped at `max_chars`.
 
-    - If error lines are found, keep each one plus `context_lines` lines before it
-      and a few lines after it, merging windows that overlap.
-    - If nothing looks like an error, fall back to the last lines of the log
-      (the end of a log is usually where the failure is).
-    - If the result is still too long, keep the END of it, because the final
-      error lines matter most.
+    Each error line keeps `context_lines` lines before it and a few after it;
+    overlapping windows are merged. Without error lines, the end of the log is
+    used. When the section is too long, its end is kept.
     """
     lines = clean_log(raw_log)
     if not lines:
@@ -79,8 +61,6 @@ def extract_failure_section(raw_log: str, context_lines: int = 30, max_chars: in
         for i in hits:
             keep.update(range(max(0, i - context_lines), min(len(lines), i + after + 1)))
 
-        # Build the section in order, marking gaps with "..." so the reader knows
-        # lines were skipped.
         section = []
         previous = None
         for i in sorted(keep):

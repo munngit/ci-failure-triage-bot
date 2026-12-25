@@ -1,14 +1,7 @@
-"""Regex classifier: the baseline AND the fallback.
+"""Regex classifier, used as the LLM fallback and as the evaluation baseline.
 
-It looks for well-known error messages and maps them to one of the six
-categories. It is used in two ways:
-  1. As the BASELINE in the evaluation (FailFix LLM vs. regex accuracy).
-  2. As the FALLBACK when the LLM call fails, so a comment is always posted.
-
-How it decides: rules are checked IN ORDER and the first rule that matches any
-line wins. The order matters. For example, a Python file with a SyntaxError
-also makes pytest report "1 error", so the syntax rule must come before the
-test rule, or every syntax error would be called a test failure.
+Rules are checked in order and the first rule that matches any line wins, so
+more specific rules (e.g. syntax) come before broader ones (e.g. test).
 """
 
 import re
@@ -17,14 +10,14 @@ from dataclasses import asdict, dataclass, field
 
 @dataclass
 class Classification:
-    """The result shape shared by the regex and LLM classifiers."""
+    """Result shared by the regex and LLM classifiers."""
 
     category: str                      # one of config.CATEGORIES
-    explanation: str                   # plain-English cause
-    evidence_lines: list[str]          # exact lines copied from the log
+    explanation: str
+    evidence_lines: list[str]          # copied verbatim from the log
     suggested_fix: str
     method: str = "regex"              # "llm" or "regex"
-    fallback_reason: str | None = None # why the LLM was not used (if it wasn't)
+    fallback_reason: str | None = None # set when the LLM was not used
     extra: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
@@ -43,12 +36,9 @@ def _rule(category: str, regex: str, explanation: str, fix: str) -> Rule:
     return Rule(category, re.compile(regex), explanation, fix)
 
 
-# ---------------------------------------------------------------------------
-# The rules, in priority order. A named group (?P<detail>...) captures the most
-# useful part of the match (e.g. the missing module name) for the explanation.
-# ---------------------------------------------------------------------------
+# Priority order. Named groups (?P<detail...>) supply the text for "{detail}".
 RULES: list[Rule] = [
-    # 1. TIMEOUT (strong signals): the job or a test ran out of time.
+    # 1. Timeout (strong signals)
     _rule("timeout",
           r"has exceeded the maximum execution time|(?P<detail>Failed: Timeout >[\d.]+s)|"
           r"(?P<detail2>\bTimeout(?:Error|Exception)\b)|(?i:\btimed out after\b)",
@@ -56,7 +46,7 @@ RULES: list[Rule] = [
           "Find the slow or hanging step (network call, infinite loop, deadlock). "
           "Add a timeout to that call, or raise `timeout-minutes` if the work is genuinely long."),
 
-    # 2. SYNTAX: the code could not even be parsed.
+    # 2. Syntax
     _rule("syntax",
           r"(?P<detail>\b(?:SyntaxError|IndentationError|TabError)\b.*)|"
           r"Unexpected token|ParseError|\bE999\b",
@@ -64,7 +54,7 @@ RULES: list[Rule] = [
           "Open the file and line named in the error and fix the typo "
           "(missing bracket, colon, quote or wrong indentation)."),
 
-    # 3. DEPENDENCY: a package is missing, cannot be installed, or has changed.
+    # 3. Dependency
     _rule("dependency",
           r"No module named '?(?P<detail>[\w.\-]+)'?|"
           r"No matching distribution found for (?P<detail2>\S+)|"
@@ -75,7 +65,7 @@ RULES: list[Rule] = [
           "Check the package name and version in your requirements file "
           "(e.g. `requirements.txt`), add the missing package, or pin a version that exists."),
 
-    # 4. CONFIGURATION: the workflow, environment, secrets or permissions are wrong.
+    # 4. Configuration
     _rule("configuration",
           r"Invalid workflow file|Unable to resolve action|Can't find 'action\.ya?ml'|"
           r"Input required and not supplied: (?P<detail>\S+)|Bad credentials|"
@@ -86,7 +76,7 @@ RULES: list[Rule] = [
           "Check the workflow YAML, required secrets/environment variables and the "
           "job's `permissions:`; make sure every command and file it uses exists."),
 
-    # 5. TEST: the code ran, but a test's assertion failed.
+    # 5. Test
     _rule("test",
           r"^FAILED (?P<detail>\S+)|AssertionError|^E\s+assert\b|=+ .*\d+ failed|"
           r"^--- FAIL:|Tests:\s+\d+ failed|There (?:are|were) test failures|^FAIL:",
@@ -94,7 +84,7 @@ RULES: list[Rule] = [
           "Run the failing test locally (e.g. `pytest -x`), compare the expected and "
           "actual values shown in the evidence, and fix either the code or the test."),
 
-    # 6. TIMEOUT (weak signal): the run was cancelled, which is usually a timeout.
+    # 6. Timeout (weak signal: cancelled run)
     _rule("timeout",
           r"The operation was canceled",
           "The run was cancelled before it finished, which usually means a time limit was hit.",
@@ -106,11 +96,7 @@ OTHER_FIX = "Read the evidence lines and the full job log; the failing step is s
 
 
 def _detail(matched: list[tuple[str, re.Match]]) -> str:
-    """Pick the most specific text to put into the explanation.
-
-    Prefer a captured group (e.g. the package name or test id) from ANY matching
-    line; if no line captured one, use the first matching line itself.
-    """
+    """First captured group from any matching line, else the first matching line."""
     for _, match in matched:
         for value in match.groupdict().values():
             if value:
@@ -119,7 +105,7 @@ def _detail(matched: list[tuple[str, re.Match]]) -> str:
 
 
 def classify_with_regex(section: str) -> Classification:
-    """Classify an extracted log section using the ordered rules above."""
+    """Classify an extracted log section with the first matching rule."""
     lines = [line for line in section.splitlines() if line.strip()]
 
     for rule in RULES:
@@ -138,7 +124,6 @@ def classify_with_regex(section: str) -> Classification:
                 method="regex",
             )
 
-    # Nothing matched: category "other", with the last few lines as evidence.
     return Classification(
         category="other",
         explanation=OTHER_EXPLANATION,

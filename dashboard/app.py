@@ -1,13 +1,11 @@
-"""FailFix dashboard: the saved results and the evaluation, in the browser.
+"""FailFix dashboard: saved results and evaluation scores.
 
-    streamlit run dashboard.py        (or double-click run_dashboard.bat on Windows)
+Run from the dashboard folder:  streamlit run app.py   (Windows: run_dashboard.bat)
 
-It only READS files, and never calls GitHub or the LLM:
-  - data/failfix_history.db   filled by: python -m failfix.history sync --repo owner/repo
-  - eval/results.csv          written by: python eval/evaluate.py
-  - eval/flaky_trials.csv     the recorded flaky trials
-
-The scores use the functions in eval/evaluate.py, so they always match eval/results.md.
+Read-only inputs:
+  - data/failfix_history.db   (python -m failfix.history sync --repo owner/repo)
+  - eval/results.csv          (python eval/evaluate.py)
+  - eval/flaky_trials.csv
 """
 
 import csv
@@ -19,8 +17,9 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 EVAL_DIR = ROOT / "eval"
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(EVAL_DIR))
 
 import evaluate as ev  # noqa: E402
@@ -30,13 +29,13 @@ from failfix.history import load_records  # noqa: E402
 VERDICT_LABELS = {"FLAKY": "🟡 FLAKY", "REAL FAILURE": "🔴 REAL FAILURE", "PENDING": "⏳ PENDING",
                   "NOT CHECKED": "⚪ NOT CHECKED"}
 METHODS = {"FailFix (LLM)": "failfix", "Regex baseline": "regex"}
-COLORS = ["#257de0", "#9c9c9c"]          # the same colours as eval/accuracy.png
+COLORS = ["#257de0", "#9c9c9c"]          # matches eval/accuracy.png
 
 
-# ---- data (no Streamlit here, so it is easy to test) --------------------------------
+# ---- data ------------------------------------------------------------------------------
 
 def history_table(records: list[dict]) -> pd.DataFrame:
-    """One row per failed job, newest first, with the columns people want to see."""
+    """One row per failed job, newest first."""
     return pd.DataFrame([{
         "Time (UTC)": (r["timestamp"] or "")[:16].replace("T", " "), "Repository": r["repo"], "Job": r["job_name"],
         "Category": r["category"], "Verdict": VERDICT_LABELS.get(r["verdict"], r["verdict"]),

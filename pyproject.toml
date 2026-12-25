@@ -1,0 +1,10 @@
+[project]
+name = "failfix"
+version = "0.1.0"
+description = "GitHub Action that triages failed CI runs and detects flaky tests"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Munaza Zahoor" }]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

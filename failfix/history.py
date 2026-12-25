@@ -1,23 +1,9 @@
-"""Result history: every FailFix result, saved so the dashboard can show it.
+"""Result history.
 
-Why this is needed: in GitHub Actions FailFix runs inside a throw-away
-container, so a file written there disappears when the job ends. Instead:
-
-  1. Every PR comment carries an INVISIBLE data block at the end:
-         <!-- failfix:data eyJyZXBvIjogLi4u -->
-     The text after "failfix:data" is the results as JSON, base64-encoded
-     (base64 only uses letters, digits, + / =, so it can never break the
-     HTML comment). GitHub keeps the comment, so the data is never lost.
-  2. `python -m failfix.history sync --repo owner/repo` reads FailFix's
-     comments through the API and copies those results into a local SQLite
-     file, data/failfix_history.db (git-ignored).
-  3. Local mode (`python -m failfix.main --run-id ...`) saves straight into
-     the same SQLite file.
-
-The dashboard (Phase 5) only reads this SQLite file.
-
-One row = one failed job of one run. Running a sync twice is safe: the
-primary key (repo, run_id, job_name) means a row is replaced, never duplicated.
+Each PR comment ends with a hidden data block, <!-- failfix:data BASE64 -->,
+holding the results as base64-encoded JSON. `python -m failfix.history sync`
+copies these into a local SQLite database, which the dashboard reads. Rows are
+keyed by (repo, run_id, job_name), so repeated syncs replace rather than duplicate.
 """
 
 import argparse
@@ -53,14 +39,14 @@ CREATE TABLE IF NOT EXISTS results (
 DATA_RE = re.compile(r"<!-- failfix:data ([A-Za-z0-9+/=]+) -->")
 
 
-# ---- the hidden data block inside the PR comment ----------------------------
+# ---- data block ---------------------------------------------------------------
 def encode_data_block(records: list[dict]) -> str:
     payload = base64.b64encode(json.dumps(records, ensure_ascii=False).encode("utf-8")).decode("ascii")
     return f"<!-- failfix:data {payload} -->"
 
 
 def decode_data_block(comment_body: str) -> list[dict]:
-    """Return the records hidden in a FailFix comment ([] if there are none or they are damaged)."""
+    """Records in a comment's data block; [] if missing or invalid."""
     match = DATA_RE.search(comment_body or "")
     if not match:
         return []
@@ -81,7 +67,7 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
 
 
 def save_records(db_path: str | Path, records: list[dict]) -> int:
-    """Insert or replace rows. Returns how many were written."""
+    """Insert or replace rows; return the number written."""
     if not records:
         return 0
     rows = [tuple(r.get(col) for col in COLUMNS) for r in records]
@@ -93,7 +79,7 @@ def save_records(db_path: str | Path, records: list[dict]) -> int:
 
 
 def load_records(db_path: str | Path) -> list[dict]:
-    """All rows, newest first. Returns [] if the database does not exist yet."""
+    """All rows, newest first; [] if the database does not exist."""
     if not Path(db_path).exists():
         return []
     conn = connect(db_path)
@@ -106,7 +92,7 @@ def load_records(db_path: str | Path) -> list[dict]:
 
 # ---- sync from GitHub ---------------------------------------------------------
 def sync_repo(gh, db_path: str | Path) -> int:
-    """Copy the results hidden in all FailFix comments of one repo into SQLite."""
+    """Copy the data blocks of all comments in a repository into SQLite."""
     records = []
     for comment in gh.list_issue_comments():
         records.extend(decode_data_block(comment.get("body") or ""))

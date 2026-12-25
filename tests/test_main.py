@@ -84,7 +84,7 @@ def test_waits_for_rerun_and_edits_same_comment_to_flaky(config, tmp_path):
     responses.post(f"{API}/actions/runs/100/rerun-failed-jobs", status=201)
     responses.get(f"{API}/actions/runs/100/attempts/2", json={"status": "completed", "head_sha": "abc1234567"})
     _mock_attempt(2, [PASSED_JOB])
-    # First lookup: no comment yet. Second lookup: our PENDING comment exists.
+    # First lookup: no comment yet; second lookup: the PENDING comment.
     responses.get(f"{API}/issues/7/comments", json=[])
     responses.get(f"{API}/issues/7/comments", json=[{"id": 55, "body": MARKER + " pending"}])
     posted = responses.post(f"{API}/issues/7/comments", json={"id": 55})

@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
-import dashboard  # noqa: E402
+from dashboard import app as dashboard  # noqa: E402
 from failfix.history import save_records  # noqa: E402
 
 APP = str(Path(dashboard.__file__))

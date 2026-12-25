@@ -89,7 +89,7 @@ def test_upsert_edits_existing_comment(gh):
     assert responses.calls[-1].request.method == "PATCH"
 
 
-# ---- Phase 2: re-runs and attempts ------------------------------------------
+# ---- re-runs and attempts ---------------------------------------------------
 @responses.activate
 def test_rerun_failed_jobs_posts_to_the_right_endpoint(gh):
     call = responses.post(f"{API}/actions/runs/5/rerun-failed-jobs", status=201)

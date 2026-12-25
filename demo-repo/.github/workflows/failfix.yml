@@ -1,28 +1,25 @@
-# Runs FailFix after the "CI" workflow finishes.
-# Note: GitHub only uses this file from the DEFAULT branch (main), so it must
-# be committed to main before the demo PRs are opened.
+# Runs FailFix after the CI workflow completes. Must be on the default branch.
 name: FailFix
 
 on:
   workflow_run:
-    workflows: ["CI"]        # must match the `name:` at the top of ci.yml
+    workflows: ["CI"]        # name of the CI workflow
     types: [completed]
 
 permissions:
-  actions: write             # read job logs and re-run the failed jobs once
+  actions: write             # read logs, re-run failed jobs
   contents: read
-  issues: write              # PR comments are created through the issues API
+  issues: write              # PR comments use the issues API
   pull-requests: write
 
 jobs:
   triage:
-    # Run when CI failed, OR when a re-run (attempt 2+) finished, so FailFix can
-    # compare the attempts. A re-run that PASSES is exactly what proves "flaky".
+    # Run on a failed CI run, or when a re-run (attempt 2+) finishes.
     if: >-
       github.event.workflow_run.conclusion == 'failure' ||
       github.event.workflow_run.run_attempt > 1
     runs-on: ubuntu-latest
-    # FailFix waits for its re-run to finish (default up to 20 minutes).
+    # Allows for the re-run wait (default 20 minutes).
     timeout-minutes: 30
     steps:
       - name: FailFix
@@ -30,4 +27,4 @@ jobs:
         with:
           groq_api_key: ${{ secrets.GROQ_API_KEY }}
           # model: openai/gpt-oss-20b   # optional override
-          # rerun_timeout_min: "20"  # how long to wait for the re-run
+          # rerun_timeout_min: "20"

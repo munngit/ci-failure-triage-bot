@@ -1,4 +1,4 @@
-# Local dashboard only: not reachable from other computers, no usage statistics, no e-mail prompt.
+# Local only: no network access from other machines, no usage statistics.
 [server]
 address = "localhost"
 showEmailPrompt = false

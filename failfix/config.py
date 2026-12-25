@@ -1,9 +1,4 @@
-"""All settings for FailFix, read from environment variables.
-
-Nothing secret is ever written in the code. Secrets come from:
-  - GitHub Secrets (when running as a GitHub Action), or
-  - a local .env / shell variable (when running on your own machine).
-"""
+"""Settings, read from environment variables (GitHub Secrets in Actions, .env locally)."""
 
 import os
 from dataclasses import dataclass
@@ -11,64 +6,54 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# The .env file in the project root (git-ignored). It does not exist inside the Docker image.
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
-# The six fixed failure categories. Every log gets exactly one of these.
 CATEGORIES = ("dependency", "test", "syntax", "timeout", "configuration", "other")
 
-# The exact flaky rule required by the supervisor (used in Phase 2, the README
-# and the PR comment). Kept here so there is only ONE copy of the wording.
+# Used verbatim in flaky.py, the README and the PR comment.
 FLAKY_RULE = (
     "A test is FLAKY if, on the same commit SHA, the same job failed on one run "
     "attempt and then passed when re-run, with no code change in between."
 )
 
-# Which LLM service to use. Can be changed via FAILFIX_PROVIDER.
 DEFAULT_PROVIDER = "groq"
-
-# Default model for each provider. Can be changed without touching code via FAILFIX_MODEL.
 DEFAULT_MODELS = {
-    "groq": "openai/gpt-oss-120b",     # on the free plan, and supports strict JSON schemas
+    "groq": "openai/gpt-oss-120b",
     "anthropic": "claude-opus-5-5",
 }
 
 
 @dataclass
 class Config:
-    """A simple container for every setting FailFix needs."""
-
     github_token: str | None
     anthropic_api_key: str | None
     model: str
-    llm_timeout: float          # seconds to wait for the LLM before falling back
-    repository: str | None      # "owner/repo", set by GitHub Actions
-    event_path: str | None      # path to the JSON file describing the trigger event
-    api_url: str                # GitHub API base URL
-    context_lines: int          # lines of context kept around each error line
-    max_log_chars: int          # cap on the extracted section sent to the LLM
-    # ---- Phase 2: flaky detection and history (defaults keep old code working)
-    auto_rerun: bool = True             # re-run failed jobs once on attempt 1
-    rerun_wait_minutes: float = 20      # how long to wait for the re-run (0 = don't wait)
-    poll_seconds: float = 20            # how often to check whether the re-run finished
-    flip_window: int = 20               # recent runs checked for the secondary flip signal
-    history_db: str = "data/failfix_history.db"   # local SQLite history (git-ignored)
-    # ---- LLM provider
-    provider: str = DEFAULT_PROVIDER    # "groq" or "anthropic"
+    llm_timeout: float          # seconds before falling back to regex
+    repository: str | None      # owner/repo
+    event_path: str | None      # GITHUB_EVENT_PATH
+    api_url: str
+    context_lines: int          # context kept before each error line
+    max_log_chars: int          # size cap of the section sent to the LLM
+    auto_rerun: bool = True
+    rerun_wait_minutes: float = 20      # 0 = do not wait for the re-run
+    poll_seconds: float = 20
+    flip_window: int = 20               # recent runs checked for fail->pass flips
+    history_db: str = "data/failfix_history.db"
+    provider: str = DEFAULT_PROVIDER    # groq or anthropic
     groq_api_key: str | None = None
 
 
 def load_env_file() -> None:
-    """Load the local .env file, if there is one. Variables that are already set win."""
+    """Load .env if present; variables already set take priority."""
     load_dotenv(ENV_FILE, override=False)
 
 
 def load_config() -> Config:
-    """Build a Config from .env and the environment. Blank values mean "use the default"."""
+    """Build a Config from the environment. Blank values use the defaults."""
     load_env_file()
     provider = (os.getenv("FAILFIX_PROVIDER") or os.getenv("INPUT_PROVIDER") or DEFAULT_PROVIDER).strip().lower()
     return Config(
-        # Inside a Docker action, inputs arrive as INPUT_<NAME>; we accept both.
+        # Docker actions receive inputs as INPUT_<NAME>.
         github_token=os.getenv("GITHUB_TOKEN") or os.getenv("INPUT_GITHUB_TOKEN") or None,
         anthropic_api_key=os.getenv("ANTHROPIC_API_KEY") or os.getenv("INPUT_ANTHROPIC_API_KEY") or None,
         model=os.getenv("FAILFIX_MODEL") or os.getenv("INPUT_MODEL") or DEFAULT_MODELS.get(provider, ""),
@@ -89,7 +74,7 @@ def load_config() -> Config:
 
 
 def _env_bool(name: str, fallback: str | None, default: bool) -> bool:
-    """Read a yes/no setting: 'false', '0', 'no' and 'off' mean False."""
+    """'false', '0', 'no' and 'off' are False; blank uses the default."""
     value = os.getenv(name) or fallback
     if value is None or value.strip() == "":
         return default

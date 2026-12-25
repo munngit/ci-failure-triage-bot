@@ -71,8 +71,8 @@ Then:
   every time.
 - When it **fails twice in a row** (this happens about half the time a 50% test fails),
   the rule says **🔴 REAL FAILURE**. That is correct under the rule. It also shows the
-  rule's known limit: one re-run cannot always catch a flaky test. Write this in the
-  report's Limitations. The comment's history line ("flipped fail→pass on N other runs")
+  rule's known limit: one re-run cannot always catch a flaky test.
+  The comment's history line ("flipped fail→pass on N other runs")
   gives a hint in these cases.
 
 ## Real-failure and dependency-failure checks
@@ -86,7 +86,3 @@ Do each of these at least once, and record them in the same CSV with a note:
 
 Tip: set `RUN_FLAKY` to `false` while doing these two, so the flaky job cannot mix into the result.
 
-## Taking screenshots for the report
-
-Take screenshots of: a PENDING comment, the same comment after it changed to FLAKY, a REAL
-FAILURE comment, and the Actions page showing *Attempt #1* and *Attempt #2*.
